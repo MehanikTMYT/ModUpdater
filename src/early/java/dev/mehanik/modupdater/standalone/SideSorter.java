@@ -466,6 +466,9 @@ public final class SideSorter
             final int c = a.compareTo(b);
             if (c != 0) return c;
         }
+        // Same declared version (e.g. a re-packed jar): the version in the file name, then the newer file.
+        final int byName = compareNumberRuns(pa.getFileName().toString(), pb.getFileName().toString());
+        if (byName != 0) return byName;
         try
         {
             return Files.getLastModifiedTime(pa).compareTo(Files.getLastModifiedTime(pb));
@@ -474,6 +477,19 @@ public final class SideSorter
         {
             return 0;
         }
+    }
+
+    /** Compares the digit runs of two names numerically, left to right ("x-0.24.6" < "x-0.24.7"). */
+    static int compareNumberRuns(final String a, final String b)
+    {
+        final java.util.regex.Matcher ma = java.util.regex.Pattern.compile("\\d+").matcher(a);
+        final java.util.regex.Matcher mb = java.util.regex.Pattern.compile("\\d+").matcher(b);
+        while (ma.find() && mb.find())
+        {
+            final int c = new java.math.BigInteger(ma.group()).compareTo(new java.math.BigInteger(mb.group()));
+            if (c != 0) return c;
+        }
+        return 0;
     }
 
     // ---- cache (modupdater/side-cache.json): file name|size|mtime -> inspection result ----
