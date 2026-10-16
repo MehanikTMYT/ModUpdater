@@ -1,0 +1,3 @@
+{
+  "modupdater.chat.outdated": "The server's mods differ from yours (%s to download, %s to remove). Restart the game: they are installed at startup."
+}

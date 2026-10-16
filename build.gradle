@@ -1,0 +1,115 @@
+plugins {
+    id 'java-library'
+    id 'idea'
+    id 'net.neoforged.moddev'
+}
+
+version = mod_version
+group = mod_group_id
+
+base {
+    archivesName = "modupdater-${minecraft_version}"
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+
+// FML keeps jars that provide early services (our startup-sync locator) out of the game layer, so the shipped jar
+// is the early part (src/early) with the actual game mod (src/main) nested inside; the locator unpacks and adds it.
+sourceSets {
+    early {
+        compileClasspath += sourceSets.main.compileClasspath
+    }
+    main {
+        compileClasspath += early.output
+        runtimeClasspath += early.output
+    }
+    // Empty source set for "production-like" dev runs (-PprodTest): the game then loads build/libs' bundle from mods/.
+    prodtest {
+    }
+}
+
+neoForge {
+    version = project.neo_version
+
+    if (!project.hasProperty('prodTest')) {
+        mods {
+            "${mod_id}" {
+                sourceSet(sourceSets.main)
+            }
+        }
+    }
+
+    runs {
+        configureEach {
+            jvmArgument '-Xmx2g'
+            logLevel = org.slf4j.event.Level.INFO
+            if (project.hasProperty('prodTest')) {
+                sourceSet = sourceSets.prodtest
+            }
+        }
+        client {
+            client()
+            // Dev smoke test: ./gradlew runClient -PquickPlayMultiplayer=localhost:25599
+            if (project.hasProperty('quickPlayMultiplayer')) {
+                programArguments.addAll '--quickPlayMultiplayer', project.property('quickPlayMultiplayer').toString()
+            }
+        }
+        server {
+            server()
+            programArgument '--nogui'
+            // Separate game directory so a dev client and a dev server can run side by side.
+            gameDirectory = file('run-server')
+        }
+    }
+}
+
+configurations {
+    prodtestRuntimeClasspath.extendsFrom runtimeClasspath
+}
+
+var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {
+    var replaceProperties = [
+            minecraft_version      : minecraft_version,
+            minecraft_version_range: minecraft_version_range,
+            neo_version            : neo_version,
+            neo_version_range      : neo_version_range,
+            loader_version_range   : loader_version_range,
+            mod_id                 : mod_id,
+            mod_name               : mod_name,
+            mod_license            : mod_license,
+            mod_version            : mod_version,
+            mod_authors            : mod_authors,
+            mod_description        : mod_description
+    ]
+    inputs.properties replaceProperties
+    expand replaceProperties
+    from "src/main/templates"
+    into "build/generated/sources/modMetadata"
+}
+sourceSets.main.resources.srcDir generateModMetadata
+neoForge.ideSyncTask generateModMetadata
+
+// Inner jar: the game mod.
+jar {
+    archiveClassifier = 'mod'
+}
+
+// Shipped jar: early locator + JDK-only core + nested game mod.
+tasks.register('bundleJar', Jar) {
+    dependsOn jar
+    from sourceSets.early.output
+    from(jar.archiveFile) {
+        into 'META-INF/modupdater'
+        rename { 'modupdater-mod.jar' }
+    }
+    manifest {
+        // `java -jar modupdater-<mc>-<version>.jar <modsDir> <baseUrl>` builds a static manifest without Minecraft.
+        attributes 'Main-Class': 'dev.mehanik.modupdater.standalone.GenerateManifest',
+                   'Implementation-Version': mod_version
+    }
+}
+assemble.dependsOn bundleJar
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
